@@ -1,0 +1,9 @@
+---
+# User configuration tasks for mise
+
+- name: Configure mise for users
+  include_tasks: configure_user.yml
+  loop: "{{ mise_users }}"
+  loop_control:
+    loop_var: mise_user
+  tags: ['mise:configure:users']

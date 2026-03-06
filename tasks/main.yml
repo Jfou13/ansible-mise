@@ -1,0 +1,11 @@
+---
+# Main tasks file for mise role
+
+- name: Include installation tasks
+  import_tasks: install.yml
+  tags: ['mise', 'mise:install']
+
+- name: Include user configuration tasks
+  import_tasks: configure_users.yml
+  tags: ['mise', 'mise:configure']
+  when: mise_users is defined and mise_users | length > 0

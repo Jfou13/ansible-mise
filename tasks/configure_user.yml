@@ -1,0 +1,124 @@
+---
+# Configure mise for a single user
+
+- name: Ensure user {{ mise_user.name }} exists
+  user:
+    name: "{{ mise_user.name }}"
+    state: present
+  become: yes
+  tags: ['mise:configure:user:create']
+
+- name: Get user home directory for {{ mise_user.name }}
+  getent:
+    database: passwd
+    key: "{{ mise_user.name }}"
+  register: user_info
+  tags: ['mise:configure:user:home']
+
+- name: Set home directory fact
+  set_fact:
+    mise_user_home: "{{ user_info.ansible_facts.getent_passwd[mise_user.name][4] }}"
+  tags: ['mise:configure:user:home']
+
+- name: Detect user shell for {{ mise_user.name }}
+  set_fact:
+    mise_user_shell: "{{ user_info.ansible_facts.getent_passwd[mise_user.name][5] | basename }}"
+  tags: ['mise:configure:user:shell']
+
+- name: Set shell config file based on detected shell
+  set_fact:
+    mise_shell_config: "{{ mise_user_home }}/{{ mise_shell_configs[mise_user_shell] | default('.bashrc') }}"
+  tags: ['mise:configure:user:shell']
+
+- name: Add mise activation to {{ mise_user.name }}'s shell config
+  lineinfile:
+    path: "{{ mise_shell_config }}"
+    regexp: '^eval "\$\(mise activate'
+    line: 'eval "$(mise activate {{ mise_user_shell }})"'
+    create: yes
+    owner: "{{ mise_user.name }}"
+    group: "{{ mise_user.name }}"
+    mode: '0644'
+  become: yes
+  tags: ['mise:configure:user:activate']
+
+- name: Check if home directory is mounted with noexec for {{ mise_user.name }}
+  shell: |
+    findmnt -n -o OPTIONS --target {{ mise_user_home }} | grep -qw noexec && echo "noexec" || echo "exec"
+  register: mise_home_exec_check
+  become: yes
+  changed_when: false
+  failed_when: false
+  check_mode: no
+  tags: ['mise:configure:user:install']
+
+- name: Debug mount check result
+  debug:
+    msg: "Mount check result for {{ mise_user_home }}: {{ mise_home_exec_check.stdout }}"
+  tags: ['mise:configure:user:install']
+
+- name: Display warning if home is mounted noexec
+  debug:
+    msg: "ATTENTION : NOEXEC DÉTECTÉ, le répertoire : {{ mise_user_home }} est monté en mode 'noexec'"
+  when: 
+    - mise_home_exec_check.stdout is defined
+    - "'noexec' in mise_home_exec_check.stdout"
+  tags: ['mise:configure:user:install']
+
+- name: Fail if home is mounted noexec
+  fail:
+    msg: "ERREUR : Le répertoire home {{ mise_user_home }} est monté avec l'option noexec. Mise ne peut pas installer correctement les outils. Veuillez remonter le système de fichiers sans noexec."
+  when: 
+    - mise_home_exec_check.stdout is defined
+    - "'noexec' in mise_home_exec_check.stdout"
+  tags: ['mise:configure:user:install']
+
+- name: Check installed tools for {{ mise_user.name }}
+  shell: |
+    su -l {{ mise_user.name }} -c 'mise list {{ item.name }} 2>/dev/null | grep "{{ item.name }}\s*{{ item.version }}" || echo "not-installed"'
+  args:
+    executable: /bin/bash
+  loop: "{{ mise_user.tools | default([]) }}"
+  register: mise_tools_check
+  become: yes
+  changed_when: false
+  failed_when: false
+  tags: ['mise:configure:user:install']
+
+- name: Install tools for {{ mise_user.name }}
+  shell: |
+    su -l {{ mise_user.name }} -c 'mise install {{ item.item.name }}@{{ item.item.version }}'
+  args:
+    executable: /bin/bash
+  loop: "{{ mise_tools_check.results }}"
+  become: yes
+  when: "'not-installed' in item.stdout"
+  tags: ['mise:configure:user:install']
+
+- name: Check current global tools configuration for {{ mise_user.name }}
+  shell: |
+    if [ -f {{ mise_user_home }}/.config/mise/config.toml ]; then
+      cat {{ mise_user_home }}/.config/mise/config.toml
+    else
+      echo ""
+    fi
+  args:
+    executable: /bin/bash
+  register: mise_current_tools
+  become: yes
+  changed_when: false
+  failed_when: false
+  tags: ['mise:configure:user:global']
+
+- name: Set global tools for {{ mise_user.name }}
+  shell: |
+    su -l {{ mise_user.name }} -c 'mise use -g {{ item.name }}@{{ item.version }}'
+  args:
+    executable: /bin/bash
+  loop: "{{ mise_user.tools | default([]) }}"
+  become: yes
+  when: 
+    - item.global | default(true)
+    - mise_current_tools.stdout is defined
+    - "item.name + ' = \"' + item.version + '\"' not in mise_current_tools.stdout"
+  tags: ['mise:configure:user:global']

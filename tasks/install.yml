@@ -1,0 +1,48 @@
+---
+# Installation tasks for mise
+
+- name: Install dependencies for mise
+  apt:
+    name:
+      - gpg
+      - sudo
+      - wget
+      - curl
+    state: present
+    update_cache: yes
+    cache_valid_time: 86400
+  become: yes
+  tags: ['mise:install:dependencies']
+
+- name: Ensure /etc/apt/keyrings directory exists
+  file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: '0755'
+  become: yes
+  tags: ['mise:install:keyring']
+
+- name: Download and add mise GPG key
+  shell: |
+    wget -qO - https://mise.jdx.dev/gpg-key.pub | gpg --dearmor | tee /etc/apt/keyrings/mise-archive-keyring.gpg > /dev/null
+  args:
+    creates: /etc/apt/keyrings/mise-archive-keyring.gpg
+  become: yes
+  tags: ['mise:install:gpg']
+
+- name: Add mise repository
+  apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/mise-archive-keyring.gpg arch=amd64] https://mise.jdx.dev/deb stable main"
+    filename: mise
+    state: present
+  become: yes
+  tags: ['mise:install:repo']
+
+- name: Install mise
+  apt:
+    name: mise
+    state: "{{ mise_package_state }}"
+    update_cache: yes
+    cache_valid_time: 86400
+  become: yes
+  tags: ['mise:install:package']

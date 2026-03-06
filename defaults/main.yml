@@ -1,0 +1,24 @@
+---
+# Default variables for mise role
+
+# Package state for mise (present, latest)
+mise_package_state: present
+
+# Shell configuration files mapping
+mise_shell_configs:
+  bash: .bashrc
+  zsh: .zshrc
+  fish: .config/fish/config.fish
+
+# List of users to configure mise for
+# Example:
+# mise_users:
+#   - name: www-user
+#     tools:
+#       - name: node
+#         version: "11.5.0"
+#         global: true
+#       - name: python
+#         version: "3.9.0"
+#         global: false
+mise_users: []
